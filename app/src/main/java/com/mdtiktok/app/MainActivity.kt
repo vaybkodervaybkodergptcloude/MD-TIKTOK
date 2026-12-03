@@ -7,25 +7,39 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 
 private val Bg = Color(0xFF090909)
 private val Panel = Color(0xFF171717)
 private val Red = Color(0xFFFF2442)
 private val Muted = Color(0xFFAAAAAA)
+
+private data class Video(val author: String, val caption: String, val url: String)
+
+private val demoVideos = listOf(
+    Video("Google Samples", "Big Buck Bunny — демонстрационный ролик", "https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"),
+    Video("Google Samples", "Elephant Dream — демонстрационный ролик", "https://storage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4"),
+    Video("Google Samples", "For Bigger Escapes — демонстрационный ролик", "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4"),
+    Video("Google Samples", "For Bigger Fun — демонстрационный ролик", "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4")
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,7 +77,7 @@ private fun App(context: Context) {
             }
         ) { padding ->
             when (tab) {
-                "Лента" -> Feed(Modifier.padding(padding))
+                "Лента" -> VideoFeed(Modifier.padding(padding))
                 "Профиль" -> if (privacy) Privacy(context, Modifier.padding(padding)) { privacy = false } else Profile(Modifier.padding(padding)) { privacy = true }
                 else -> CenterPage(tab, "Этот раздел будет подключён следующим этапом.", Modifier.padding(padding))
             }
@@ -72,27 +86,71 @@ private fun App(context: Context) {
 }
 
 @Composable
-private fun Feed(modifier: Modifier = Modifier) {
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
-                Text("MD-", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black)
-                Text("TIKTOK", color = Red, fontSize = 23.sp, fontWeight = FontWeight.Black)
-            }
+private fun VideoFeed(modifier: Modifier = Modifier) {
+    val pagerState = rememberPagerState(pageCount = { demoVideos.size })
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val player = remember(context) {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+            playWhenReady = true
+            setMediaItem(MediaItem.fromUri(demoVideos[0].url))
+            prepare()
         }
-        items(6) { n ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp)) {
-                Text("creator_${n + 1}  ·  Оригинальный звук", color = Color.White, modifier = Modifier.padding(8.dp))
-                Box(Modifier.fillMaxWidth().height(360.dp).background(Brush.linearGradient(listOf(Color(0xFF351018), Panel, Color(0xFF300A12))), RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("▶", color = Color.White, fontSize = 54.sp)
-                        Text("ДЕМО ВИДЕО #${n + 1}", color = Color.White, fontWeight = FontWeight.Bold)
-                        Text("Реальные видео ещё не подключены", color = Muted, fontSize = 12.sp)
+    }
+
+    LaunchedEffect(pagerState.currentPage) {
+        player.setMediaItem(MediaItem.fromUri(demoVideos[pagerState.currentPage].url))
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    DisposableEffect(player) {
+        onDispose { player.release() }
+    }
+
+    Box(modifier.fillMaxSize().background(Color.Black)) {
+        VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+            val video = demoVideos[page]
+            Box(Modifier.fillMaxSize()) {
+                if (page == pagerState.currentPage) {
+                    AndroidView(
+                        factory = { viewContext ->
+                            PlayerView(viewContext).apply {
+                                this.player = player
+                                useController = true
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            }
+                        },
+                        update = { it.player = player },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(Modifier.fillMaxSize().background(Color(0xFF151515)), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = Red)
                     }
                 }
-                Text("♡   Лайк       Комментарий       Поделиться", color = Color.White, modifier = Modifier.padding(12.dp))
+                Column(
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                        .background(Color(0x99000000)).padding(start = 16.dp, end = 78.dp, top = 18.dp, bottom = 22.dp)
+                ) {
+                    Text("@${video.author}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(video.caption, color = Color.White, fontSize = 14.sp)
+                    Text("Демо-видео из открытого тестового набора", color = Color.LightGray, fontSize = 11.sp)
+                }
+                Column(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    var liked by remember(page) { mutableStateOf(false) }
+                    IconButton(onClick = { liked = !liked }) {
+                        Icon(Icons.Filled.Favorite, contentDescription = "Лайк", tint = if (liked) Red else Color.White, modifier = Modifier.size(32.dp))
+                    }
+                    Text(if (liked) "1" else "♡", color = Color.White, fontSize = 12.sp)
+                    Spacer(Modifier.height(18.dp))
+                    Icon(Icons.Filled.ChatBubble, contentDescription = "Комментарии", tint = Color.White, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.height(18.dp))
+                    Icon(Icons.Filled.Share, contentDescription = "Поделиться", tint = Color.White, modifier = Modifier.size(28.dp))
+                }
             }
         }
+        Text("MD-TIKTOK  ·  ДЕМО ЛЕНТА", color = Color.White, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
     }
 }
 
@@ -117,7 +175,6 @@ private fun Privacy(context: Context, modifier: Modifier, back: () -> Unit) {
     var recommendations by remember { mutableStateOf(prefs.getBoolean("recommendations", true)) }
     var activity by remember { mutableStateOf(prefs.getBoolean("activity", false)) }
     var dialog by remember { mutableStateOf("") }
-
     Column(modifier.fillMaxSize().padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("‹", color = Red, fontSize = 32.sp, modifier = Modifier.clickable { back() }.padding(end = 14.dp))
@@ -131,24 +188,15 @@ private fun Privacy(context: Context, modifier: Modifier, back: () -> Unit) {
         ChoiceRow("Предпочитаемый регион", region) { dialog = "region" }
         ChoiceRow("Язык контента", lang) { dialog = "language" }
         Text("ПАРАМЕТРЫ ПРИВАТНОСТИ", color = Red, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(top = 20.dp))
-        ToggleRow("Приватный профиль", "Локальная настройка MD-TIKTOK", privateProfile) {
-            privateProfile = it; prefs.edit().putBoolean("private_profile", it).apply()
-        }
-        ToggleRow("Персонализация контента", "Предпочтение для будущей интеграции", recommendations) {
-            recommendations = it; prefs.edit().putBoolean("recommendations", it).apply()
-        }
-        ToggleRow("Статус активности", "Показывать статус в этом приложении", activity) {
-            activity = it; prefs.edit().putBoolean("activity", it).apply()
-        }
+        ToggleRow("Приватный профиль", "Локальная настройка MD-TIKTOK", privateProfile) { privateProfile = it; prefs.edit().putBoolean("private_profile", it).apply() }
+        ToggleRow("Персонализация контента", "Предпочтение для будущей интеграции", recommendations) { recommendations = it; prefs.edit().putBoolean("recommendations", it).apply() }
+        ToggleRow("Статус активности", "Показывать статус в этом приложении", activity) { activity = it; prefs.edit().putBoolean("activity", it).apply() }
         Spacer(Modifier.height(16.dp))
         Text("Регион и язык сохраняются только как локальные предпочтения MD-TIKTOK. Они не меняют серверный регион, IP-адрес или настройки официального TikTok.", color = Muted, fontSize = 12.sp)
     }
-
     if (dialog.isNotEmpty()) {
         val options = if (dialog == "region") listOf("Нидерланды", "США", "Великобритания", "Германия", "Франция", "Испания", "Россия", "Япония") else listOf("Русский", "English", "Nederlands", "Deutsch", "Français", "Español", "日本語")
-        AlertDialog(
-            onDismissRequest = { dialog = "" },
-            containerColor = Panel,
+        AlertDialog(onDismissRequest = { dialog = "" }, containerColor = Panel,
             title = { Text(if (dialog == "region") "Выбрать регион" else "Язык контента", color = Color.White) },
             text = { Column { options.forEach { option -> Text(option, color = Color.White, modifier = Modifier.fillMaxWidth().clickable {
                 if (dialog == "region") { region = option; prefs.edit().putString("region", option).apply() }
